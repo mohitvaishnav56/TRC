@@ -71,6 +71,7 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore",
         frozen=True,
+        hide_input_in_errors=True,
     )
 
     @model_validator(mode="before")
@@ -87,7 +88,7 @@ class Settings(BaseSettings):
 
         try:
             environment = Environment(raw_environment)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             return data  # Let Pydantic validate the invalid environment
 
         defaults = LOGGER_DEFAULTS.get(environment)
@@ -131,47 +132,45 @@ class Settings(BaseSettings):
 
         try:
             parsed = make_url(value)
+        except ArgumentError, ValueError:
+            raise ValueError("Invalid DATABASE_URL") from None
 
-            # Extract base scheme, ignoring driver suffix
-            base_scheme = parsed.drivername.split("+")[0]
+        # Extract base scheme, ignoring driver suffix
+        base_scheme = parsed.drivername.split("+")[0]
 
-            allowed_schemes = {
-                "postgresql",
-                "mysql",
-                "sqlite",
-            }
+        allowed_schemes = {
+            "postgresql",
+            "mysql",
+            "sqlite",
+        }
 
-            if base_scheme not in allowed_schemes:
-                raise ValueError("Unsupported database scheme")
+        if base_scheme not in allowed_schemes:
+            raise ValueError("Unsupported database scheme")
 
-            # SQLite validation
-            if base_scheme == "sqlite":
-                # Supports:
-                # sqlite://
-                # sqlite:///:memory:
-                # sqlite:///app.db
-                # sqlite+pysqlite:///:memory:
+        # SQLite validation
+        if base_scheme == "sqlite":
+            # Supports:
+            # sqlite://
+            # sqlite:///:memory:
+            # sqlite:///app.db
+            # sqlite+pysqlite:///:memory:
 
-                if parsed.host:
-                    raise ValueError("SQLite URL must not contain a hostname")
+            if parsed.host:
+                raise ValueError("SQLite URL must not contain a hostname")
 
-                # None and :memory: represent in-memory databases.
-                # File-backed SQLite requires a database path.
+            # None and :memory: represent in-memory databases.
+            # File-backed SQLite requires a database path.
 
-            else:
-                # PostgreSQL and MySQL validation
-                if not parsed.host:
-                    raise ValueError("Database hostname is required")
+        else:
+            # PostgreSQL and MySQL validation
+            if not parsed.host:
+                raise ValueError("Database hostname is required")
 
-                if not parsed.database:
-                    raise ValueError("Database name is required")
+            if not parsed.database:
+                raise ValueError("Database name is required")
 
-                if (parsed.port is not None) and (not 1 <= parsed.port <= 65535):
-                    raise ValueError("Invalid database port")
-
-        except (ArgumentError, ValueError) as exc:
-            raise ValueError(f"Invalid DATABASE_URL: {exc}") from exc
-
+            if (parsed.port is not None) and (not 1 <= parsed.port <= 65535):
+                raise ValueError("Invalid database port")
         return value
 
     # Validate Redis URL
@@ -184,28 +183,26 @@ class Settings(BaseSettings):
 
         try:
             parsed = urlparse(value)
-
-            # Only Redis and Redis TLS protocols
-            if parsed.scheme not in {"redis", "rediss"}:
-                raise ValueError("Unsupported Redis scheme")
-
-            if not parsed.hostname:
-                raise ValueError("Redis hostname is required")
-
-            # Validate port if provided
             port = parsed.port
 
-            if (port is not None) and (not 1 <= port <= 65535):
-                raise ValueError("Invalid Redis port")
+        except ValueError:
+            raise ValueError("Invalid REDIS_URL") from None
 
-            # Validate Redis database index
-            database = parsed.path.lstrip("/")
+        # Only Redis and Redis TLS protocols
+        if parsed.scheme not in {"redis", "rediss"}:
+            raise ValueError("Unsupported Redis scheme")
 
-            if database and not database.isdigit():
-                raise ValueError("Redis database index must be numeric")
+        if not parsed.hostname:
+            raise ValueError("Redis hostname is required")
 
-        except ValueError as exc:
-            raise ValueError(f"Invalid REDIS_URL: {exc}") from exc
+        if (port is not None) and (not 1 <= port <= 65535):
+            raise ValueError("Invalid Redis port")
+
+        # Validate Redis database index
+        database = parsed.path.lstrip("/")
+
+        if database and not database.isdigit():
+            raise ValueError("Redis database index must be numeric")
 
         return value
 
