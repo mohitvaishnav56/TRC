@@ -1,3 +1,4 @@
+# pyright: ignore[reportCallIssue]
 from enum import Enum
 from typing import Any
 from urllib.parse import urlparse
@@ -52,7 +53,7 @@ class Settings(BaseSettings):
     PORT: int = Field(default=8000, ge=1, le=65535)
 
     # Database configuration
-    DATABASE_URL: str | None = None
+    DATABASE_URL: str
 
     # Redis configuration
     REDIS_URL: str | None = None
@@ -125,52 +126,31 @@ class Settings(BaseSettings):
     # Validate database URL
     @field_validator("DATABASE_URL")
     @classmethod
-    def validate_database_url(cls, value):
-
-        if value is None:
-            return value
-
+    def validate_database_url(cls, value) -> str:
         try:
             parsed = make_url(value)
         except ArgumentError, ValueError:
             raise ValueError("Invalid DATABASE_URL") from None
 
-        # Extract base scheme, ignoring driver suffix
-        base_scheme = parsed.drivername.split("+")[0]
+        # Extract base scheme
+        base_scheme = parsed.drivername
 
         allowed_schemes = {
             "postgresql",
-            "mysql",
-            "sqlite",
         }
 
         if base_scheme not in allowed_schemes:
             raise ValueError("Unsupported database scheme")
 
-        # SQLite validation
-        if base_scheme == "sqlite":
-            # Supports:
-            # sqlite://
-            # sqlite:///:memory:
-            # sqlite:///app.db
-            # sqlite+pysqlite:///:memory:
+        if not parsed.host:
+            raise ValueError("Database hostname is required")
 
-            if parsed.host:
-                raise ValueError("SQLite URL must not contain a hostname")
+        if not parsed.database:
+            raise ValueError("Database name is required")
 
-            # None and :memory: represent in-memory databases.
-            # File-backed SQLite requires a database path.
+        if (parsed.port is not None) and (not 1 <= parsed.port <= 65535):
+            raise ValueError("Invalid database port")
 
-        else:
-            # PostgreSQL and MySQL validation
-            if not parsed.host:
-                raise ValueError("Database hostname is required")
-
-            if not parsed.database:
-                raise ValueError("Database name is required")
-
-            if (parsed.port is not None) and (not 1 <= parsed.port <= 65535):
-                raise ValueError("Invalid database port")
         return value
 
     # Validate Redis URL
@@ -228,6 +208,5 @@ class Settings(BaseSettings):
                 raise ValueError("SECRET_KEY must contain at least 32 characters")
 
         return self
-
 
 settings = Settings()
